@@ -74,8 +74,8 @@ public class HealthAndCacheTests
         var lc = new LookupCache(new MemoryCache(new MemoryCacheOptions()));
         int calls = 0;
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            lc.GetOrAddAsync<string>("k", () => { calls++; throw new InvalidOperationException(); }));
-        Assert.Equal("ok", await lc.GetOrAddAsync<string>("k", () => { calls++; return Task.FromResult<string?>("ok"); }));
+            lc.GetOrAddAsync<string?>("k", () => { calls++; throw new InvalidOperationException(); }));
+        Assert.Equal("ok", await lc.GetOrAddAsync<string?>("k", () => { calls++; return Task.FromResult<string?>("ok"); }));
         Assert.Equal(2, calls);
     }
 
@@ -88,5 +88,30 @@ public class HealthAndCacheTests
         Assert.Equal("v1", await lc.GetOrAddAsync("k", F));
         lc.Invalidate("k");
         Assert.Equal("v2", await lc.GetOrAddAsync("k", F));
+    }
+
+    [Fact]
+    public async Task False_and_zero_are_negative_results_with_short_ttl()
+    {
+        var lc = new LookupCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.FromMinutes(5), TimeSpan.FromMilliseconds(80));
+        int hits = 0;
+        Assert.False(await lc.GetOrAddAsync("f", () => { hits++; return Task.FromResult(false); }));
+        Assert.False(await lc.GetOrAddAsync("f", () => { hits++; return Task.FromResult(false); }));
+        Assert.True(await lc.GetOrAddAsync("t", () => { hits++; return Task.FromResult(true); }));
+        Assert.True(await lc.GetOrAddAsync("t", () => { hits++; return Task.FromResult(true); }));
+        Assert.Equal(2, hits);
+        await Task.Delay(150);
+        Assert.False(await lc.GetOrAddAsync("f", () => { hits++; return Task.FromResult(false); }));
+        Assert.True(await lc.GetOrAddAsync("t", () => { hits++; return Task.FromResult(true); })); // positive still cached
+        Assert.Equal(3, hits);
+    }
+
+    [Fact]
+    public async Task Cached_without_a_cache_just_calls_through()
+    {
+        int n = 0;
+        await LookupCache.Cached(null, "k", () => Task.FromResult(++n));
+        await LookupCache.Cached(null, "k", () => Task.FromResult(++n));
+        Assert.Equal(2, n);
     }
 }
